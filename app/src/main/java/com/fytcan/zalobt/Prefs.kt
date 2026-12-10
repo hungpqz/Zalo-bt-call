@@ -20,4 +20,13 @@ class Prefs(ctx: Context) {
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
+
+    /** Số gửi sang xe thay cho tên (chỉ chữ số). */
+    var carNumber: String
+        get() = sp.getString("carNumber", DEFAULT_NUMBER) ?: DEFAULT_NUMBER
+        set(v) = sp.edit().putString("carNumber", v.filter { it.isDigit() }.ifEmpty { DEFAULT_NUMBER }).apply()
+
+    companion object {
+        const val DEFAULT_NUMBER = "0999999999"
+    }
 }

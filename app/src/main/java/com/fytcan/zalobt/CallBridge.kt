@@ -138,7 +138,12 @@ object CallBridge {
         }
     }
 
-    private fun address(name: String): Uri = Uri.fromParts(PhoneAccount.SCHEME_TEL, name, null)
+    /**
+     * Số gửi sang xe. Màn xe đọc số qua Bluetooth (AT+CLCC) và có thể bỏ qua cuộc gọi có "số" là chữ,
+     * nên chỉ gửi chữ số. Lưu số này vào danh bạ tên "Zalo" để xe hiện chữ Zalo.
+     */
+    private fun address(@Suppress("UNUSED_PARAMETER") name: String): Uri =
+        Uri.fromParts(PhoneAccount.SCHEME_TEL, prefs.carNumber, null)
 
     private fun startIncoming(name: String, target: CallState) {
         pending = target
@@ -189,7 +194,16 @@ object CallBridge {
         when (pending) {
             CallState.RINGING -> c.setRinging()
             CallState.DIALING -> c.setDialing()
-            CallState.ACTIVE -> { c.setActive(); onActive(c) }
+            CallState.ACTIVE -> {
+                // Telecom luôn đưa cuộc gọi đến mới tạo vào "đổ chuông". Nếu setActive ngay trong lúc tạo,
+                // Telecom không nhận (bản 0.1.0 bị kẹt ở đổ chuông). Nên chờ một chút rồi mới chuyển.
+                main.postDelayed({
+                    if (conn === c && pending == CallState.ACTIVE) {
+                        EventLog.add("Chuyển cuộc gọi Bluetooth sang đang nói")
+                        c.setActive(); onActive(c)
+                    }
+                }, 500)
+            }
             CallState.NONE -> { c.endFromZalo(); conn = null }
         }
         notifyUi()
@@ -207,7 +221,7 @@ object CallBridge {
     /** Người dùng bấm nghe trên xe. */
     fun userAnswer(c: BridgeConnection) {
         EventLog.add("Xe: bấm NGHE")
-        send(best()?.answer, "nghe")
+        if (!testing) send(best()?.answer, "nghe")
         pending = CallState.ACTIVE
         bridged = CallState.ACTIVE
         c.setActive()
@@ -295,15 +309,20 @@ object CallBridge {
 
     // ---------------- Thử ----------------
 
-    /** Tạo cuộc gọi giả 20 giây để xem xe có hiện cuộc gọi không. */
-    fun startTest() {
-        if (bridged != CallState.NONE || zaloState != CallState.NONE) {
+    /**
+     * Cuộc gọi giả để xem xe có hiện cuộc gọi không.
+     * ringing = true: giả cuộc gọi đến (xe đổ chuông, bấm nghe trên xe được), tự kết thúc sau 40 giây.
+     * ringing = false: giả cuộc gọi đang nói, tự kết thúc sau 20 giây.
+     */
+    fun startTest(ringing: Boolean) {
+        if (bridged != CallState.NONE || zaloState != CallState.NONE || testing) {
             EventLog.add("Đang có cuộc gọi, không thử được"); return
         }
         testing = true
-        EventLog.add("THỬ: tạo cuộc gọi giả 20 giây")
-        bridged = CallState.ACTIVE
-        startIncoming(TEST_NAME, CallState.ACTIVE)
+        val target = if (ringing) CallState.RINGING else CallState.ACTIVE
+        EventLog.add("THỬ: cuộc gọi giả ${if (ringing) "đổ chuông" else "đang nói"}, số ${prefs.carNumber}")
+        bridged = target
+        startIncoming(TEST_NAME, target)
         main.postDelayed({
             if (testing) {
                 testing = false
@@ -312,7 +331,7 @@ object CallBridge {
                 EventLog.add("THỬ: kết thúc")
                 notifyUi()
             }
-        }, 20_000)
+        }, if (ringing) 40_000L else 20_000L)
         notifyUi()
     }
 

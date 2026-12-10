@@ -11,7 +11,9 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Button
+import android.text.InputType
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -58,8 +60,19 @@ class MainActivity : Activity() {
         col.addView(check("Báo cả lúc đang đổ chuông (nghe/từ chối trên xe)", prefs.bridgeRinging) { prefs.bridgeRinging = it })
         col.addView(check("Ép tiếng thoại sang Bluetooth (xe)", prefs.forceBluetooth) { prefs.forceBluetooth = it })
 
-        col.addView(button("Thử: cuộc gọi giả 20 giây (xem xe có hiện không)") {
-            CallBridge.startTest(); refresh()
+        col.addView(text("Số hiện trên xe (lưu số này vào danh bạ tên \"Zalo\" để xe hiện chữ Zalo):", 14f))
+        val num = EditText(this).apply {
+            setText(prefs.carNumber)
+            inputType = InputType.TYPE_CLASS_PHONE
+        }
+        col.addView(num)
+        col.addView(button("Lưu số") { prefs.carNumber = num.text.toString(); num.setText(prefs.carNumber) })
+
+        col.addView(button("Thử 1: cuộc gọi đến giả (xe đổ chuông, bấm nghe trên xe)") {
+            CallBridge.startTest(ringing = true); refresh()
+        })
+        col.addView(button("Thử 2: cuộc gọi đang nói giả 20 giây") {
+            CallBridge.startTest(ringing = false); refresh()
         })
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
