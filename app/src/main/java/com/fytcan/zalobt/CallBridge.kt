@@ -64,6 +64,7 @@ object CallBridge {
         prefs = Prefs(ctx)
         handle = PhoneAccountHandle(ComponentName(ctx, BridgeConnectionService::class.java), "zalo")
         registerAccount()
+        VoiceLink.init(ctx)
     }
 
     private fun telecom() = ctx.getSystemService(TelecomManager::class.java)
@@ -322,10 +323,15 @@ object CallBridge {
         if (state == CallState.ACTIVE && !scoActive) {
             scoActive = true
             EventLog.add("Chỉ mở kênh thoại: Zalo đang gọi, chuyển tiếng sang Bluetooth")
-            for (d in listOf(0L, 300L, 1500L, 4000L)) main.postDelayed({ forceCommDevice("kênh thoại sau ${d}ms") }, d)
+            if (prefs.voiceRecognition) VoiceLink.start("Zalo đang gọi")
+            for (d in listOf(0L, 300L, 1500L, 4000L)) main.postDelayed({
+                forceCommDevice("kênh thoại sau ${d}ms")
+                if (prefs.voiceRecognition) EventLog.add("Kênh thoại SCO đang mở: ${VoiceLink.audioConnected()}")
+            }, d)
         } else if (state != CallState.ACTIVE && scoActive) {
             scoActive = false
             EventLog.add("Chỉ mở kênh thoại: Zalo hết gọi, trả đường tiếng")
+            VoiceLink.stop("Zalo hết gọi")
             restoreAudio()
         }
     }
@@ -398,6 +404,32 @@ object CallBridge {
                 notifyUi()
             }
         }, if (ringing) 40_000L else 20_000L)
+        notifyUi()
+    }
+
+    /** Thử 3: bật nhận giọng nói Bluetooth 15 giây và phát tiếng bíp vào kênh thoại. */
+    fun startVoiceTest() {
+        if (testing || zaloState != CallState.NONE) { EventLog.add("Đang có cuộc gọi, không thử được"); return }
+        testing = true
+        val token = ++testToken
+        EventLog.add("THỬ 3: nhận giọng nói Bluetooth 15 giây, có tiếng bíp")
+        VoiceLink.start("thử")
+        val tone = try { android.media.ToneGenerator(AudioManager.STREAM_VOICE_CALL, 90) } catch (_: Exception) { null }
+        for (i in 1..6) main.postDelayed({
+            if (testing && token == testToken) {
+                tone?.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 400)
+                EventLog.add("THỬ 3: bíp $i, kênh thoại SCO đang mở: ${VoiceLink.audioConnected()}")
+            }
+        }, i * 2000L)
+        main.postDelayed({
+            if (testing && token == testToken) {
+                testing = false
+                VoiceLink.stop("hết thử")
+                tone?.release()
+                EventLog.add("THỬ 3: kết thúc")
+                notifyUi()
+            }
+        }, 15_000)
         notifyUi()
     }
 

@@ -37,6 +37,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("scoOnly", true)
         set(v) = sp.edit().putBoolean("scoOnly", v).apply()
 
+    /** Trong cách "chỉ mở kênh thoại": bật nhận giọng nói Bluetooth để xe chịu phát tiếng. */
+    var voiceRecognition: Boolean
+        get() = sp.getBoolean("voiceRecognition", true)
+        set(v) = sp.edit().putBoolean("voiceRecognition", v).apply()
+
     /** Số gửi sang xe thay cho tên (chỉ chữ số). */
     var carNumber: String
         get() = sp.getString("carNumber", DEFAULT_NUMBER) ?: DEFAULT_NUMBER

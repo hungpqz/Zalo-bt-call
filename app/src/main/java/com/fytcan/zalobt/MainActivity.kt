@@ -58,6 +58,7 @@ class MainActivity : Activity() {
 
         col.addView(check("Bật (báo cuộc gọi Zalo cho xe)", prefs.enabled) { prefs.enabled = it })
         col.addView(check("Chỉ mở kênh thoại sang xe, không tạo cuộc gọi (Zalo không bị ngắt; xe có thể không hiện cuộc gọi)", prefs.scoOnly) { prefs.scoOnly = it })
+        col.addView(check("   + Bật \"nhận giọng nói\" Bluetooth để xe mở kênh thoại", prefs.voiceRecognition) { prefs.voiceRecognition = it })
         col.addView(text("Các ô dưới chỉ dùng khi bỏ ô trên (tạo cuộc gọi trên xe):", 13f))
         col.addView(check("Báo cả lúc đang đổ chuông (nghe/từ chối trên xe)", prefs.bridgeRinging) { prefs.bridgeRinging = it })
         col.addView(check("Giữ cuộc gọi trên xe ở \"đang gọi đi\" (tránh Zalo tự ngắt)", prefs.holdDialing) { prefs.holdDialing = it })
@@ -76,6 +77,9 @@ class MainActivity : Activity() {
         })
         col.addView(button("Thử 2: cuộc gọi đang nói giả 20 giây") {
             CallBridge.startTest(ringing = false); refresh()
+        })
+        col.addView(button("Thử 3: nhận giọng nói Bluetooth 15 giây (nghe tiếng bíp trên loa xe)") {
+            CallBridge.startVoiceTest(); refresh()
         })
 
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
