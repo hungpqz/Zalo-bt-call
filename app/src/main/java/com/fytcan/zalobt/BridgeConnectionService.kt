@@ -73,7 +73,7 @@ class BridgeConnection : Connection() {
     @Deprecated("Deprecated in Java")
     override fun onCallAudioStateChanged(s: CallAudioState) {
         EventLog.add("Đường tiếng cuộc gọi: ${CallAudioState.audioRouteToString(s.route)}, hỗ trợ ${s.supportedRouteMask}, BT ${s.supportedBluetoothDevices.size}")
-        if (state == STATE_ACTIVE && s.route != CallAudioState.ROUTE_BLUETOOTH) routeToBluetooth("đường tiếng đổi")
+        if ((state == STATE_ACTIVE || state == STATE_DIALING) && s.route != CallAudioState.ROUTE_BLUETOOTH) routeToBluetooth("đường tiếng đổi")
     }
 
     @Suppress("DEPRECATION")

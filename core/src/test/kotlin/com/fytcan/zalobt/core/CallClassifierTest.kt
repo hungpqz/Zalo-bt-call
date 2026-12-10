@@ -41,7 +41,19 @@ class CallClassifierTest {
     @Test fun callStyleTypes() {
         assertEquals(CallState.RINGING, CallClassifier.classify(n(callType = 1)))
         assertEquals(CallState.ACTIVE, CallClassifier.classify(n(callType = 2, chrono = true)))
-        assertEquals(CallState.DIALING, CallClassifier.classify(n(callType = 2, text = "Đang gọi...")))
+        assertEquals(CallState.ACTIVE, CallClassifier.classify(n(callType = 2, text = "Calling...")))
+    }
+
+    @Test fun realZaloNotifications() {
+        // Thông báo thật của Zalo 2026-12-10 (Xiaomi 15T): không ongoing, CallStyle.
+        val ring = n(category = "call", channel = "zalo_03_call_channel_x", template = "android.app.Notification\$CallStyle",
+            callType = 1, ongoing = false, text = "Incoming voice call", actions = listOf("Decline", "Answer"))
+        assertEquals(CallState.RINGING, CallClassifier.classify(ring))
+        val talk = ring.copy(callType = 2, text = "Calling...", actionTitles = listOf("Hang Up"))
+        assertEquals(CallState.ACTIVE, CallClassifier.classify(talk))
+        val msg = n(category = "msg", template = "android.app.Notification\$MessagingStyle", ongoing = false, text = "You have new messages")
+        assertEquals(CallState.NONE, CallClassifier.classify(msg))
+        assertEquals(ActionKind.HANGUP, CallClassifier.classifyAction("Hang Up"))
     }
 
     @Test fun answerButtonMeansRinging() {

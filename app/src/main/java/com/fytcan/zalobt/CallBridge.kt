@@ -113,6 +113,13 @@ object CallBridge {
         zaloState = newState
         if (newState == CallState.NONE) suppressUntilIdle = false
         if (testing) { notifyUi(); return }
+        if (newState != CallState.NONE) main.removeCallbacks(delayedEnd)
+        if (newState == CallState.NONE && bridged != CallState.NONE) {
+            // Zalo hay gỡ thông báo cũ rồi đăng thông báo mới (lúc nghe máy): chờ 2 giây rồi mới kết thúc.
+            main.removeCallbacks(delayedEnd)
+            main.postDelayed(delayedEnd, 2000)
+            notifyUi(); return
+        }
         if (!prefs.enabled || suppressUntilIdle) {
             if (bridged != CallState.NONE && newState == CallState.NONE) apply(listOf(BridgeAction.End))
             notifyUi(); return
@@ -122,21 +129,48 @@ object CallBridge {
         notifyUi()
     }
 
+    private val delayedEnd = Runnable {
+        if (zaloState == CallState.NONE && bridged != CallState.NONE) {
+            EventLog.add("Zalo hết gọi 2 giây: kết thúc trên xe")
+            apply(listOf(BridgeAction.End))
+            notifyUi()
+        }
+    }
+
+    private var lastName = "Zalo"
+
     private fun apply(actions: List<BridgeAction>) {
         if (actions.isEmpty()) return
-        EventLog.add("Việc cần làm: $actions (đang báo xe: $bridged)")
+        val before = bridged
+        val hold = prefs.holdDialing
+        EventLog.add("Việc cần làm: $actions (đang báo xe: $bridged, giữ gọi đi: $hold)")
         // Đặt trạng thái trước: nếu tạo cuộc gọi lỗi, failed() sẽ trả về NONE.
         bridged = BridgePlanner.after(bridged, actions)
         for (a in actions) when (a) {
-            is BridgeAction.StartIncoming -> startIncoming(a.name, CallState.RINGING)
-            is BridgeAction.StartActive -> startIncoming(a.name, CallState.ACTIVE)
-            is BridgeAction.StartOutgoing -> startOutgoing(a.name)
-            BridgeAction.SetActive -> {
-                pending = CallState.ACTIVE
-                conn?.let { it.setActive(); onActive(it) }
+            is BridgeAction.StartIncoming -> { lastName = a.name; startIncoming(a.name, CallState.RINGING) }
+            is BridgeAction.StartActive -> {
+                lastName = a.name
+                if (hold) startOutgoing(a.name) else startIncoming(a.name, CallState.ACTIVE)
+            }
+            is BridgeAction.StartOutgoing -> { lastName = a.name; startOutgoing(a.name) }
+            BridgeAction.SetActive -> when {
+                !hold -> {
+                    pending = CallState.ACTIVE
+                    conn?.let { it.setActive(); onActive(it) }
+                }
+                before == CallState.RINGING -> ringingToDialing("Zalo đã nghe máy")
+                else -> pending = CallState.DIALING // đã là gọi đi: giữ nguyên
             }
             BridgeAction.End -> endBridge()
         }
+    }
+
+    /** Đổi cuộc gọi đến (đang đổ chuông) trên xe thành cuộc gọi đi, để không bao giờ ở "đang nói". */
+    private fun ringingToDialing(why: String) {
+        EventLog.add("Đổi cuộc gọi trên xe thành gọi đi ($why)")
+        conn?.endFromZalo()
+        conn = null
+        startOutgoing(lastName)
     }
 
     /**
@@ -194,7 +228,7 @@ object CallBridge {
         EventLog.add("Cuộc gọi Bluetooth đã tạo, áp trạng thái $pending")
         when (pending) {
             CallState.RINGING -> c.setRinging()
-            CallState.DIALING -> c.setDialing()
+            CallState.DIALING -> { c.setDialing(); main.postDelayed({ if (conn === c) c.routeToBluetooth("gọi đi"); forceCommDevice("gọi đi") }, 500) }
             CallState.ACTIVE -> {
                 // Telecom luôn đưa cuộc gọi đến mới tạo vào "đổ chuông". Nếu setActive ngay trong lúc tạo,
                 // Telecom không nhận (bản 0.1.0 bị kẹt ở đổ chuông). Nên chờ một chút rồi mới chuyển.
@@ -223,10 +257,14 @@ object CallBridge {
     fun userAnswer(c: BridgeConnection) {
         EventLog.add("Xe: bấm NGHE")
         if (!testing) send(best()?.answer, "nghe")
-        pending = CallState.ACTIVE
         bridged = CallState.ACTIVE
-        c.setActive()
-        onActive(c)
+        if (prefs.holdDialing && !testing) {
+            if (conn === c) ringingToDialing("bấm nghe trên xe")
+        } else {
+            pending = CallState.ACTIVE
+            c.setActive()
+            onActive(c)
+        }
         notifyUi()
     }
 
@@ -273,13 +311,13 @@ object CallBridge {
 
     fun onAudioModeChanged(mode: Int) {
         EventLog.add("Chế độ âm thanh: ${modeName(mode)}")
-        if (mode == AudioManager.MODE_IN_COMMUNICATION && bridged == CallState.ACTIVE) {
+        if (mode == AudioManager.MODE_IN_COMMUNICATION && (bridged == CallState.ACTIVE || bridged == CallState.DIALING)) {
             main.postDelayed({ forceCommDevice("đổi chế độ") }, 300)
         }
     }
 
     private fun forceCommDevice(why: String) {
-        if (!prefs.forceBluetooth || bridged != CallState.ACTIVE) return
+        if (!prefs.forceBluetooth || bridged == CallState.NONE || bridged == CallState.RINGING) return
         try {
             val am = audio()
             val cur = am.communicationDevice

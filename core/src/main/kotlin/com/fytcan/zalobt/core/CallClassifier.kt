@@ -61,7 +61,9 @@ object CallClassifier {
         if (!isCallNotification(n)) return CallState.NONE
         when (n.callType) {
             1 -> return CallState.RINGING
-            2 -> return if (n.usesChronometer) CallState.ACTIVE else guessFromText(n) ?: CallState.ACTIVE
+            // Zalo: callType 2 + "Calling..." cho cả lúc gọi đi lẫn lúc đã nối máy (kiểm trên máy thật
+            // 2026-12-10), nên coi là đang gọi. Tiếng chờ cũng nên ra loa xe.
+            2 -> return CallState.ACTIVE
         }
         val kinds = n.actionTitles.map { classifyAction(it) }
         if (ActionKind.ANSWER in kinds) return CallState.RINGING

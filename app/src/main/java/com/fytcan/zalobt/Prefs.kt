@@ -21,6 +21,14 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("enabled", true)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
 
+    /**
+     * Giữ cuộc gọi trên xe ở trạng thái "đang gọi đi", không chuyển sang "đang nói".
+     * Thử thật 2026-12-10: khi cuộc gọi tự quản lý chuyển sang đang nói, Zalo tự ngắt cuộc gọi của nó.
+     */
+    var holdDialing: Boolean
+        get() = sp.getBoolean("holdDialing", true)
+        set(v) = sp.edit().putBoolean("holdDialing", v).apply()
+
     /** Số gửi sang xe thay cho tên (chỉ chữ số). */
     var carNumber: String
         get() = sp.getString("carNumber", DEFAULT_NUMBER) ?: DEFAULT_NUMBER
