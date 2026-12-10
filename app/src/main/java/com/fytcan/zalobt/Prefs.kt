@@ -1,0 +1,23 @@
+package com.fytcan.zalobt
+
+import android.content.Context
+
+/** Cài đặt của app (SharedPreferences). */
+class Prefs(ctx: Context) {
+    private val sp = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+
+    /** Báo cho xe cả lúc Zalo đang đổ chuông (xe hiện cuộc gọi đến, bấm nghe trên xe được). */
+    var bridgeRinging: Boolean
+        get() = sp.getBoolean("bridgeRinging", true)
+        set(v) = sp.edit().putBoolean("bridgeRinging", v).apply()
+
+    /** Ép đường tiếng thoại sang Bluetooth (xe) khi đang gọi. */
+    var forceBluetooth: Boolean
+        get() = sp.getBoolean("forceBluetooth", true)
+        set(v) = sp.edit().putBoolean("forceBluetooth", v).apply()
+
+    /** Tắt hẳn: không báo cuộc gọi nào cho xe. */
+    var enabled: Boolean
+        get() = sp.getBoolean("enabled", true)
+        set(v) = sp.edit().putBoolean("enabled", v).apply()
+}

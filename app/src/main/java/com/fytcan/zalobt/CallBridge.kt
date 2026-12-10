@@ -1,0 +1,332 @@
+package com.fytcan.zalobt
+
+import android.app.ActivityOptions
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.telecom.PhoneAccount
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import com.fytcan.zalobt.core.BridgeAction
+import com.fytcan.zalobt.core.BridgePlanner
+import com.fytcan.zalobt.core.CallState
+import com.fytcan.zalobt.core.NotifInfo
+
+/** Một thông báo cuộc gọi Zalo đang có, kèm các nút bấm được. */
+data class ZaloCall(
+    val info: NotifInfo,
+    val state: CallState,
+    val answer: PendingIntent?,
+    val decline: PendingIntent?,
+    val hangup: PendingIntent?,
+)
+
+/**
+ * Trung tâm: nhận trạng thái Zalo từ ZaloListener, tạo/kết thúc "cuộc gọi tự quản lý"
+ * để Android báo sang xe qua Bluetooth (HFP) và mở kênh thoại, giống cách Messenger làm.
+ * Mọi hàm chạy trên luồng chính.
+ */
+object CallBridge {
+    const val EXTRA_NAME = "com.fytcan.zalobt.NAME"
+    private const val TEST_NAME = "Thử Zalo qua xe"
+
+    private lateinit var ctx: Context
+    private lateinit var prefs: Prefs
+    lateinit var handle: PhoneAccountHandle
+        private set
+    val main = Handler(Looper.getMainLooper())
+
+    private val calls = LinkedHashMap<String, ZaloCall>()
+    var zaloState = CallState.NONE
+        private set
+    var bridged = CallState.NONE
+        private set
+    private var pending = CallState.NONE
+    private var conn: BridgeConnection? = null
+    /** Sau khi người dùng gác máy trên xe: không tạo lại cuộc gọi cho tới khi Zalo hết gọi. */
+    private var suppressUntilIdle = false
+    private var testing = false
+    private var setCommDevice = false
+
+    /** Báo cho màn hình chính vẽ lại. */
+    var onChange: (() -> Unit)? = null
+
+    fun init(c: Context) {
+        ctx = c.applicationContext
+        prefs = Prefs(ctx)
+        handle = PhoneAccountHandle(ComponentName(ctx, BridgeConnectionService::class.java), "zalo")
+        registerAccount()
+    }
+
+    private fun telecom() = ctx.getSystemService(TelecomManager::class.java)
+    private fun audio() = ctx.getSystemService(AudioManager::class.java)
+
+    fun registerAccount() {
+        try {
+            val extras = Bundle().apply {
+                // Quan trọng: cho các InCallService (gồm dịch vụ Bluetooth HFP) thấy cuộc gọi tự quản lý.
+                putBoolean(PhoneAccount.EXTRA_ADD_SELF_MANAGED_CALLS_TO_INCALLSERVICE, true)
+                putBoolean(PhoneAccount.EXTRA_LOG_SELF_MANAGED_CALLS, false)
+            }
+            val acc = PhoneAccount.builder(handle, "Zalo qua xe")
+                .setCapabilities(PhoneAccount.CAPABILITY_SELF_MANAGED)
+                .setSupportedUriSchemes(listOf(PhoneAccount.SCHEME_TEL, PhoneAccount.SCHEME_SIP))
+                .setExtras(extras)
+                .build()
+            telecom().registerPhoneAccount(acc)
+            EventLog.add("Đã đăng ký tài khoản gọi tự quản lý")
+        } catch (e: Exception) {
+            EventLog.add("LỖI đăng ký tài khoản gọi: $e")
+        }
+    }
+
+    // ---------------- Từ ZaloListener ----------------
+
+    fun updateCall(key: String, call: ZaloCall?) {
+        if (call == null || call.state == CallState.NONE) calls.remove(key) else calls[key] = call
+        recompute()
+    }
+
+    fun clearCalls() {
+        calls.clear()
+        recompute()
+    }
+
+    private fun best(): ZaloCall? = calls.values.maxByOrNull {
+        when (it.state) {
+            CallState.ACTIVE -> 3; CallState.DIALING -> 2; CallState.RINGING -> 1; CallState.NONE -> 0
+        }
+    }
+
+    private fun recompute() {
+        val b = best()
+        val newState = b?.state ?: CallState.NONE
+        if (newState != zaloState) EventLog.add("Zalo: $zaloState -> $newState")
+        zaloState = newState
+        if (newState == CallState.NONE) suppressUntilIdle = false
+        if (testing) { notifyUi(); return }
+        if (!prefs.enabled || suppressUntilIdle) {
+            if (bridged != CallState.NONE && newState == CallState.NONE) apply(listOf(BridgeAction.End))
+            notifyUi(); return
+        }
+        val name = b?.let { com.fytcan.zalobt.core.CallClassifier.callerName(it.info) } ?: "Zalo"
+        apply(BridgePlanner.plan(bridged, newState, name, prefs.bridgeRinging))
+        notifyUi()
+    }
+
+    private fun apply(actions: List<BridgeAction>) {
+        if (actions.isEmpty()) return
+        EventLog.add("Việc cần làm: $actions (đang báo xe: $bridged)")
+        // Đặt trạng thái trước: nếu tạo cuộc gọi lỗi, failed() sẽ trả về NONE.
+        bridged = BridgePlanner.after(bridged, actions)
+        for (a in actions) when (a) {
+            is BridgeAction.StartIncoming -> startIncoming(a.name, CallState.RINGING)
+            is BridgeAction.StartActive -> startIncoming(a.name, CallState.ACTIVE)
+            is BridgeAction.StartOutgoing -> startOutgoing(a.name)
+            BridgeAction.SetActive -> {
+                pending = CallState.ACTIVE
+                conn?.let { it.setActive(); onActive(it) }
+            }
+            BridgeAction.End -> endBridge()
+        }
+    }
+
+    private fun address(name: String): Uri = Uri.fromParts(PhoneAccount.SCHEME_TEL, name, null)
+
+    private fun startIncoming(name: String, target: CallState) {
+        pending = target
+        try {
+            val t = telecom()
+            if (!t.isIncomingCallPermitted(handle)) EventLog.add("Cảnh báo: hệ thống báo đang có cuộc gọi khác")
+            val extras = Bundle().apply {
+                putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS, address(name))
+                putString(EXTRA_NAME, name)
+            }
+            t.addNewIncomingCall(handle, extras)
+            EventLog.add("Tạo cuộc gọi đến cho xe: $name (đích $target)")
+        } catch (e: Exception) {
+            EventLog.add("LỖI tạo cuộc gọi đến: $e")
+            failed()
+        }
+    }
+
+    private fun startOutgoing(name: String) {
+        pending = CallState.DIALING
+        try {
+            val t = telecom()
+            val extras = Bundle().apply {
+                putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle)
+                putBundle(TelecomManager.EXTRA_OUTGOING_CALL_EXTRAS, Bundle().apply { putString(EXTRA_NAME, name) })
+            }
+            t.placeCall(address(name), extras)
+            EventLog.add("Tạo cuộc gọi đi cho xe: $name")
+        } catch (e: Exception) {
+            EventLog.add("LỖI tạo cuộc gọi đi: $e")
+            failed()
+        }
+    }
+
+    private fun endBridge() {
+        pending = CallState.NONE
+        conn?.endFromZalo()
+        conn = null
+        restoreAudio()
+    }
+
+    // ---------------- Từ BridgeConnectionService ----------------
+
+    fun attach(c: BridgeConnection) {
+        conn?.endFromZalo()
+        conn = c
+        EventLog.add("Cuộc gọi Bluetooth đã tạo, áp trạng thái $pending")
+        when (pending) {
+            CallState.RINGING -> c.setRinging()
+            CallState.DIALING -> c.setDialing()
+            CallState.ACTIVE -> { c.setActive(); onActive(c) }
+            CallState.NONE -> { c.endFromZalo(); conn = null }
+        }
+        notifyUi()
+    }
+
+    fun failed() {
+        EventLog.add("Hệ thống không cho tạo cuộc gọi")
+        conn = null
+        bridged = CallState.NONE
+        pending = CallState.NONE
+        testing = false
+        notifyUi()
+    }
+
+    /** Người dùng bấm nghe trên xe. */
+    fun userAnswer(c: BridgeConnection) {
+        EventLog.add("Xe: bấm NGHE")
+        send(best()?.answer, "nghe")
+        pending = CallState.ACTIVE
+        bridged = CallState.ACTIVE
+        c.setActive()
+        onActive(c)
+        notifyUi()
+    }
+
+    /** Người dùng từ chối hoặc gác máy trên xe. */
+    fun userEnd(c: BridgeConnection, wasRinging: Boolean) {
+        EventLog.add("Xe: bấm ${if (wasRinging) "TỪ CHỐI" else "GÁC MÁY"}")
+        val call = best()
+        val pi = if (wasRinging) call?.decline ?: call?.hangup else call?.hangup ?: call?.decline
+        if (!testing) {
+            send(pi, if (wasRinging) "từ chối" else "gác máy")
+            if (zaloState != CallState.NONE) suppressUntilIdle = true
+        }
+        testing = false
+        if (conn === c) conn = null
+        bridged = CallState.NONE
+        pending = CallState.NONE
+        restoreAudio()
+        notifyUi()
+    }
+
+    private fun send(pi: PendingIntent?, what: String) {
+        if (pi == null) { EventLog.add("Không có nút '$what' trên thông báo Zalo"); return }
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val opts = ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                pi.send(ctx, 0, null, null, null, null, opts.toBundle())
+            } else {
+                pi.send()
+            }
+            EventLog.add("Đã bấm hộ nút '$what' của Zalo")
+        } catch (e: Exception) {
+            EventLog.add("LỖI bấm nút '$what': $e")
+        }
+    }
+
+    // ---------------- Đường tiếng ----------------
+
+    private fun onActive(c: BridgeConnection) {
+        c.routeToBluetooth("vừa nối máy")
+        // Zalo có thể tự đặt lại đường tiếng sau khi nối máy: ép lại vài lần.
+        for (d in listOf(300L, 1500L, 4000L)) main.postDelayed({ forceCommDevice("sau ${d}ms") }, d)
+    }
+
+    fun onAudioModeChanged(mode: Int) {
+        EventLog.add("Chế độ âm thanh: ${modeName(mode)}")
+        if (mode == AudioManager.MODE_IN_COMMUNICATION && bridged == CallState.ACTIVE) {
+            main.postDelayed({ forceCommDevice("đổi chế độ") }, 300)
+        }
+    }
+
+    private fun forceCommDevice(why: String) {
+        if (!prefs.forceBluetooth || bridged != CallState.ACTIVE) return
+        try {
+            val am = audio()
+            val cur = am.communicationDevice
+            if (cur?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+                EventLog.add("Đường tiếng đã là Bluetooth ($why)")
+                return
+            }
+            val bt = am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+            if (bt == null) {
+                EventLog.add("Chưa thấy thiết bị Bluetooth thoại ($why); hiện tại: ${cur?.type}")
+                return
+            }
+            val ok = am.setCommunicationDevice(bt)
+            setCommDevice = setCommDevice || ok
+            EventLog.add("Ép đường tiếng sang Bluetooth ($why): ${if (ok) "được" else "bị từ chối"}")
+        } catch (e: Exception) {
+            EventLog.add("LỖI ép đường tiếng: $e")
+        }
+    }
+
+    private fun restoreAudio() {
+        if (!setCommDevice) return
+        setCommDevice = false
+        try { audio().clearCommunicationDevice() } catch (_: Exception) {}
+    }
+
+    fun forceBluetoothEnabled() = prefs.forceBluetooth
+
+    // ---------------- Thử ----------------
+
+    /** Tạo cuộc gọi giả 20 giây để xem xe có hiện cuộc gọi không. */
+    fun startTest() {
+        if (bridged != CallState.NONE || zaloState != CallState.NONE) {
+            EventLog.add("Đang có cuộc gọi, không thử được"); return
+        }
+        testing = true
+        EventLog.add("THỬ: tạo cuộc gọi giả 20 giây")
+        bridged = CallState.ACTIVE
+        startIncoming(TEST_NAME, CallState.ACTIVE)
+        main.postDelayed({
+            if (testing) {
+                testing = false
+                endBridge()
+                bridged = CallState.NONE
+                EventLog.add("THỬ: kết thúc")
+                notifyUi()
+            }
+        }, 20_000)
+        notifyUi()
+    }
+
+    fun isTesting() = testing
+    fun currentCalls(): List<ZaloCall> = calls.values.toList()
+
+    private fun notifyUi() { onChange?.invoke() }
+
+    fun modeName(m: Int) = when (m) {
+        AudioManager.MODE_NORMAL -> "bình thường"
+        AudioManager.MODE_RINGTONE -> "đổ chuông"
+        AudioManager.MODE_IN_CALL -> "gọi điện thường"
+        AudioManager.MODE_IN_COMMUNICATION -> "gọi qua mạng"
+        AudioManager.MODE_CALL_SCREENING -> "sàng lọc"
+        else -> "khác($m)"
+    }
+}
