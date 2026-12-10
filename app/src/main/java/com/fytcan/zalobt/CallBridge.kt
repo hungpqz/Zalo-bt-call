@@ -53,6 +53,7 @@ object CallBridge {
     /** Sau khi người dùng gác máy trên xe: không tạo lại cuộc gọi cho tới khi Zalo hết gọi. */
     private var suppressUntilIdle = false
     private var testing = false
+    private var testToken = 0
     private var setCommDevice = false
 
     /** Báo cho màn hình chính vẽ lại. */
@@ -319,12 +320,14 @@ object CallBridge {
             EventLog.add("Đang có cuộc gọi, không thử được"); return
         }
         testing = true
+        val token = ++testToken
         val target = if (ringing) CallState.RINGING else CallState.ACTIVE
         EventLog.add("THỬ: cuộc gọi giả ${if (ringing) "đổ chuông" else "đang nói"}, số ${prefs.carNumber}")
         bridged = target
         startIncoming(TEST_NAME, target)
         main.postDelayed({
-            if (testing) {
+            // Chỉ kết thúc đúng lần thử này (bản 0.1.1: hẹn giờ của lần thử trước cắt nhầm lần thử sau).
+            if (testing && token == testToken) {
                 testing = false
                 endBridge()
                 bridged = CallState.NONE
