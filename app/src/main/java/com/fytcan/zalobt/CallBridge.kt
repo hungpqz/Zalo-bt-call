@@ -113,6 +113,11 @@ object CallBridge {
         zaloState = newState
         if (newState == CallState.NONE) suppressUntilIdle = false
         if (testing) { notifyUi(); return }
+        if (prefs.scoOnly && prefs.enabled) {
+            if (bridged != CallState.NONE) apply(listOf(BridgeAction.End))
+            scoOnlyUpdate(newState)
+            notifyUi(); return
+        }
         if (newState != CallState.NONE) main.removeCallbacks(delayedEnd)
         if (newState == CallState.NONE && bridged != CallState.NONE) {
             // Zalo hay gỡ thông báo cũ rồi đăng thông báo mới (lúc nghe máy): chờ 2 giây rồi mới kết thúc.
@@ -309,15 +314,35 @@ object CallBridge {
         for (d in listOf(300L, 1500L, 4000L)) main.postDelayed({ forceCommDevice("sau ${d}ms") }, d)
     }
 
+    // ---------------- Cách 2: chỉ mở kênh thoại ----------------
+
+    private var scoActive = false
+
+    private fun scoOnlyUpdate(state: CallState) {
+        if (state == CallState.ACTIVE && !scoActive) {
+            scoActive = true
+            EventLog.add("Chỉ mở kênh thoại: Zalo đang gọi, chuyển tiếng sang Bluetooth")
+            for (d in listOf(0L, 300L, 1500L, 4000L)) main.postDelayed({ forceCommDevice("kênh thoại sau ${d}ms") }, d)
+        } else if (state != CallState.ACTIVE && scoActive) {
+            scoActive = false
+            EventLog.add("Chỉ mở kênh thoại: Zalo hết gọi, trả đường tiếng")
+            restoreAudio()
+        }
+    }
+
     fun onAudioModeChanged(mode: Int) {
         EventLog.add("Chế độ âm thanh: ${modeName(mode)}")
+        if (mode == AudioManager.MODE_IN_COMMUNICATION && scoActive) {
+            main.postDelayed({ forceCommDevice("đổi chế độ") }, 300)
+        }
         if (mode == AudioManager.MODE_IN_COMMUNICATION && (bridged == CallState.ACTIVE || bridged == CallState.DIALING)) {
             main.postDelayed({ forceCommDevice("đổi chế độ") }, 300)
         }
     }
 
     private fun forceCommDevice(why: String) {
-        if (!prefs.forceBluetooth || bridged == CallState.NONE || bridged == CallState.RINGING) return
+        val allowed = scoActive || (prefs.forceBluetooth && (bridged == CallState.ACTIVE || bridged == CallState.DIALING))
+        if (!allowed) return
         try {
             val am = audio()
             val cur = am.communicationDevice

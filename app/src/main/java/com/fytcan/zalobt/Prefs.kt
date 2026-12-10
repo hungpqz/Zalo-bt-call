@@ -29,6 +29,14 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("holdDialing", true)
         set(v) = sp.edit().putBoolean("holdDialing", v).apply()
 
+    /**
+     * Cách báo xe. true: chỉ mở kênh thoại Bluetooth (SCO) khi Zalo đang gọi, không tạo cuộc gọi nào
+     * (Zalo tự cúp khi thấy cuộc gọi tự quản lý, thử thật 2026-12-10). false: tạo cuộc gọi tự quản lý.
+     */
+    var scoOnly: Boolean
+        get() = sp.getBoolean("scoOnly", true)
+        set(v) = sp.edit().putBoolean("scoOnly", v).apply()
+
     /** Số gửi sang xe thay cho tên (chỉ chữ số). */
     var carNumber: String
         get() = sp.getString("carNumber", DEFAULT_NUMBER) ?: DEFAULT_NUMBER
