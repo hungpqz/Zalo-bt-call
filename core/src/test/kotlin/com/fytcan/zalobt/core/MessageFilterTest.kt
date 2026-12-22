@@ -1,7 +1,6 @@
 package com.fytcan.zalobt.core
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,10 +69,30 @@ class MessageFilterTest {
         assertEquals(1, f.accept(chat(ChatMsg("Lan", "cũ", now), ChatMsg("Lan", "mới", now + 9)), now + 9).size)
     }
 
+    private fun Outbox<String>.take(now: Long, ok: Boolean = true, allowed: (String) -> Boolean = { true }): List<String> {
+        val out = ArrayList<String>()
+        drain({ now }, allowed) { out += it; ok }
+        return out
+    }
+
     @Test fun hopThuDi() {
         val o = Outbox<String>(keepMs = 1_000, max = 2)
         o.add("a", 0); o.add("b", 0); o.add("c", 500)
-        assertEquals("b", o.poll(900)); assertEquals("c", o.poll(1_400)); assertNull(o.poll(1_400))
-        o.add("d", 0); assertNull(o.poll(2_000))
+        assertEquals(listOf("b", "c"), o.take(900))
+        assertTrue(o.take(900).isEmpty())
+        o.add("d", 0); assertTrue(o.take(2_000).isEmpty())
+    }
+
+    @Test fun guiHongThiGiuGioCu() {
+        val o = Outbox<String>(keepMs = 1_000)
+        o.add("a", 0); o.add("b", 500)
+        assertEquals(listOf("a"), o.take(900, ok = false))   // hỏng: dừng ở tin đầu
+        assertEquals(listOf("b"), o.take(1_400))             // "a" đã quá hạn tính từ lúc nhận
+    }
+
+    @Test fun appBiBoChonThiKhongGui() {
+        val o = Outbox<String>()
+        o.add("zalo", 0); o.add("sms", 0)
+        assertEquals(listOf("sms"), o.take(10) { it != "zalo" })
     }
 }

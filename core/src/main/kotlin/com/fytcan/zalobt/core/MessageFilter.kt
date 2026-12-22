@@ -143,11 +143,18 @@ class Outbox<T>(private val keepMs: Long = 2 * 60_000L, private val max: Int = 1
         while (items.size > max) items.removeFirst()
     }
 
-    /** Tin cũ nhất còn hạn, lấy ra khỏi hàng. */
-    @Synchronized fun poll(nowMs: Long): T? {
+    /**
+     * Gửi lần lượt tin còn hạn và còn được phép ([allowed]). [send] trả false (mất kết nối) thì dừng,
+     * tin đó về lại đầu hàng với giờ cũ: nối lại nhiều lần cũng không giữ tin quá hạn.
+     */
+    fun drain(nowMs: () -> Long, allowed: (T) -> Boolean, send: (T) -> Boolean) {
         while (true) {
-            val (m, at) = items.removeFirstOrNull() ?: return null
-            if (nowMs - at <= keepMs) return m
+            val e = synchronized(this) { items.removeFirstOrNull() } ?: return
+            if (nowMs() - e.second > keepMs || !allowed(e.first)) continue
+            if (!send(e.first)) {
+                synchronized(this) { items.addFirst(e); while (items.size > max) items.removeFirst() }
+                return
+            }
         }
     }
 }

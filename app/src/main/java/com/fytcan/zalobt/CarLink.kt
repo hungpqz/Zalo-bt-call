@@ -126,11 +126,9 @@ object CarLink {
     /** Đang nghe gọi thì giữ tin lại, gọi xong mới gửi (ZaloListener gọi hàm này khi hết cuộc gọi). */
     fun flush() = sender.execute {
         if (!running || clients.isEmpty() || inCall()) return@execute
-        while (true) {
-            val n = outbox.poll(SystemClock.elapsedRealtime()) ?: break
-            val ok = clients.map { c -> trySend(c, n) }.any { it }
-            if (!ok) { outbox.add(n, SystemClock.elapsedRealtime()); break }
-        }
+        // Xét lại danh sách app lúc gửi: người dùng có thể vừa bỏ chọn app của tin đang chờ.
+        val apps = Prefs(app).msgApps + app.packageName   // packageName: tin thử
+        outbox.drain(SystemClock::elapsedRealtime, { it.pkg in apps }) { n -> clients.map { trySend(it, n) }.any { it } }
     }
 
     private fun inCall() = app.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
