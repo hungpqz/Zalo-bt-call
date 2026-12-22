@@ -12,9 +12,15 @@ Người dùng viết tiếng Việt: trả lời và viết chú thích bằng 
 - Bấm nghe/từ chối/gác trên xe -> app bấm hộ nút tương ứng trên thông báo Zalo.
 - Nhận dạng thông báo Zalo chỉ là đoán (chưa thấy thông báo thật): nhật ký ghi mọi thông báo Zalo để chỉnh.
 
+## Đọc tin nhắn trên xe (0.2.0, người dùng yêu cầu 2026-12-22)
+- ZaloListener → MessageForwarder (app người dùng chọn, core MessageFilter: chỉ tin mới CÓ NỘI DUNG) → CarLink → DoorAlert đọc.
+- CarLink là máy chủ: Bluetooth RFCOMM (không cần ghép đôi) và TCP 47631 (Wi-Fi, tìm bằng UDP 47630). Mã ghép nối 12 số, AES-GCM.
+- core/link/ (SecureLink, LinkMessage, LinkSpec) PHẢI giống hệt repo fyt-door-alert (chỉ khác package); test "vectơ chuẩn" canh việc này.
+- Không ghi tên người gửi và nội dung tin vào nhật ký. Đang nghe gọi thì giữ tin, xong mới gửi; tin quá 2 phút thì bỏ.
+
 ## Cấu trúc
 - core/  CallClassifier (thông báo -> trạng thái, nút), BridgePlanner (trạng thái -> việc cần làm), có test
-- app/   App, Prefs, EventLog, CallBridge, BridgeConnectionService (+BridgeConnection), ZaloListener, MainActivity (View thường, không Compose)
+- app/   CarLink, LinkService (dịch vụ nền), MessageForwarder; App, Prefs, EventLog, CallBridge, BridgeConnectionService (+BridgeConnection), ZaloListener, MainActivity (View thường, không Compose)
 
 ## Build
 - Cloud không tới được Google Maven: APK build trên GitHub Actions mỗi lần push main,

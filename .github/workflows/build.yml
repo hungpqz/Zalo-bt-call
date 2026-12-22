@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
+  pull_request:            # chỉ test + build, không đăng bản phát hành
   workflow_dispatch:
 
 permissions:
@@ -35,6 +36,7 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish "latest" release (APK + version.json cho tự cập nhật)
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

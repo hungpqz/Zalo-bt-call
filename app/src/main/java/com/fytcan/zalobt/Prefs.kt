@@ -1,6 +1,7 @@
 package com.fytcan.zalobt
 
 import android.content.Context
+import com.fytcan.zalobt.core.link.LinkSpec
 
 /** Cài đặt của app (SharedPreferences). */
 class Prefs(ctx: Context) {
@@ -47,7 +48,25 @@ class Prefs(ctx: Context) {
         get() = sp.getString("carNumber", DEFAULT_NUMBER) ?: DEFAULT_NUMBER
         set(v) = sp.edit().putString("carNumber", v.filter { it.isDigit() }.ifEmpty { DEFAULT_NUMBER }).apply()
 
+    /** Gửi tin nhắn sang DoorAlert trên màn xe để đọc. Mặc định tắt: chỉ chạy khi người dùng bật. */
+    var msgEnabled: Boolean
+        get() = sp.getBoolean("msgEnabled", false)
+        set(v) = sp.edit().putBoolean("msgEnabled", v).apply()
+
+    /** App được đọc tin (tên gói). */
+    var msgApps: Set<String>
+        get() = sp.getStringSet("msgApps", null)?.toSet() ?: DEFAULT_APPS
+        set(v) = sp.edit().putStringSet("msgApps", v).apply()
+
+    /** Mã ghép nối 12 số, nhập một lần trên màn xe. */
+    val linkCode: String
+        get() = sp.getString("linkCode", null) ?: newLinkCode()
+
+    fun newLinkCode(): String = LinkSpec.newCode().also { sp.edit().putString("linkCode", it).commit() }
+
     companion object {
+        val DEFAULT_APPS = setOf("com.zing.zalo", "com.facebook.orca", "com.google.android.apps.messaging", "com.android.mms",
+            "com.whatsapp", "org.telegram.messenger", "com.viber.voip")
         const val DEFAULT_NUMBER = "0999999999"
     }
 }

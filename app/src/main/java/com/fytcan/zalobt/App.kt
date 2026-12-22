@@ -7,5 +7,6 @@ class App : Application() {
         super.onCreate()
         EventLog.init(this)
         CallBridge.init(this)
+        CarLink.init(this)
     }
 }
