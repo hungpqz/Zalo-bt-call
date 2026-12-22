@@ -11,10 +11,17 @@ import com.fytcan.zalobt.core.CallClassifier
 import com.fytcan.zalobt.core.CallState
 import com.fytcan.zalobt.core.NotifInfo
 
-/** Đọc thông báo của Zalo để biết đang đổ chuông, đang gọi đi, đang nói hay đã gác. */
+/**
+ * Đọc thông báo: của Zalo để biết đang đổ chuông, đang gọi đi, đang nói hay đã gác;
+ * của các app người dùng chọn để gửi tin nhắn sang xe (MessageForwarder).
+ */
 class ZaloListener : NotificationListenerService() {
 
-    private val modeListener = AudioManager.OnModeChangedListener { CallBridge.onAudioModeChanged(it) }
+    private val modeListener = AudioManager.OnModeChangedListener {
+        CallBridge.onAudioModeChanged(it)
+        if (it == AudioManager.MODE_NORMAL) CarLink.flush()   // gọi xong: gửi tin đã giữ lại
+    }
+    private val forwarder by lazy { MessageForwarder(this) }
     private var lastLogged = HashMap<String, String>()
 
     override fun onListenerConnected() {
@@ -22,8 +29,9 @@ class ZaloListener : NotificationListenerService() {
         connected = true
         getSystemService(AudioManager::class.java).addOnModeChangedListener(mainExecutor, modeListener)
         CallBridge.clearCalls()
+        CarLink.apply()
         try {
-            activeNotifications?.forEach { handle(it) }
+            activeNotifications?.forEach { handleCall(it); forwarder.prime(it) }
         } catch (e: Exception) {
             EventLog.add("LỖI đọc thông báo hiện có: $e")
         }
@@ -36,7 +44,14 @@ class ZaloListener : NotificationListenerService() {
         if (Build.VERSION.SDK_INT >= 24) requestRebind(android.content.ComponentName(this, ZaloListener::class.java))
     }
 
-    override fun onNotificationPosted(sbn: StatusBarNotification) = handle(sbn)
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val call = handleCall(sbn)
+        try {
+            forwarder.onPosted(sbn, call) { activeNotifications?.toList().orEmpty() }
+        } catch (e: Exception) {
+            EventLog.add("LỖI đọc tin: $e")
+        }
+    }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (sbn.packageName !in CallClassifier.ZALO_PACKAGES) return
@@ -44,8 +59,9 @@ class ZaloListener : NotificationListenerService() {
         CallBridge.updateCall(sbn.key, null)
     }
 
-    private fun handle(sbn: StatusBarNotification) {
-        if (sbn.packageName !in CallClassifier.ZALO_PACKAGES) return
+    /** Trả về true nếu đây là thông báo cuộc gọi Zalo. */
+    private fun handleCall(sbn: StatusBarNotification): Boolean {
+        if (sbn.packageName !in CallClassifier.ZALO_PACKAGES) return false
         val n = sbn.notification
         val ex = n.extras
         val actions = n.actions?.toList().orEmpty()
@@ -64,9 +80,11 @@ class ZaloListener : NotificationListenerService() {
         )
         val state = CallClassifier.classify(info)
 
-        // Ghi lại mọi thông báo Zalo (khi nội dung đổi) để dò lỗi nhận dạng.
+        // Ghi lại mọi thông báo Zalo (khi nội dung đổi) để dò lỗi nhận dạng. Tin nhắn thì không ghi tên và nội dung.
+        val hide = state == CallState.NONE
+        fun shown(s: String?) = if (hide && s != null) "(${s.length} chữ)" else s
         val summary = "cat=${info.category} kênh=${info.channelId} mẫu=${info.template} callType=${info.callType} " +
-            "ongoing=${info.ongoing} đồngHồ=${info.usesChronometer} tiêuĐề=${info.title} nộiDung=${info.text} " +
+            "ongoing=${info.ongoing} đồngHồ=${info.usesChronometer} tiêuĐề=${shown(info.title)} nộiDung=${shown(info.text)} " +
             "nút=${info.actionTitles} => $state"
         if (lastLogged[sbn.key] != summary) {
             lastLogged[sbn.key] = summary
@@ -75,7 +93,7 @@ class ZaloListener : NotificationListenerService() {
 
         if (state == CallState.NONE) {
             CallBridge.updateCall(sbn.key, null)
-            return
+            return false
         }
         fun pick(kind: ActionKind): PendingIntent? =
             actions.firstOrNull { CallClassifier.classifyAction(it.title?.toString().orEmpty()) == kind }?.actionIntent
@@ -88,6 +106,7 @@ class ZaloListener : NotificationListenerService() {
             hangup = ex.getParcelable<PendingIntent>("android.hangUpIntent") ?: pick(ActionKind.HANGUP),
         )
         CallBridge.updateCall(sbn.key, call)
+        return true
     }
 
     companion object {

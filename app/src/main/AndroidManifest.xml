@@ -6,7 +6,23 @@
     <!-- Lấy thiết bị Bluetooth để chuyển tiếng sang xe. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Gửi tin nhắn sang màn xe: cho xe tìm thấy điện thoại, cổng Wi-Fi dự phòng, dịch vụ nền. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Tên và danh sách app để chọn app được đọc tin. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".App"
@@ -24,7 +40,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Đọc thông báo của Zalo để biết lúc nào có cuộc gọi. -->
+        <service
+            android:name=".LinkService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- Đọc thông báo: cuộc gọi Zalo và tin nhắn của các app người dùng chọn. -->
         <service
             android:name=".ZaloListener"
             android:exported="true"
