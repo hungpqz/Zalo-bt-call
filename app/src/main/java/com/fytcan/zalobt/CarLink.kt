@@ -134,7 +134,16 @@ object CarLink {
     private fun inCall() = app.getSystemService(AudioManager::class.java).mode != AudioManager.MODE_NORMAL
 
     private fun trySend(c: Client, m: LinkMessage): Boolean =
-        runCatching { c.link.send(m) }.onFailure { drop(c) }.isSuccess
+        runCatching { synchronized(c.link) { c.link.send(m) } }.onFailure { drop(c) }.isSuccess
+
+    /** Cuộc gọi Zalo gần nhất báo cho xe (gửi lại khi xe vừa nối). */
+    @Volatile private var lastCall: LinkMessage.Call? = null
+
+    /** Báo trạng thái cuộc gọi Zalo cho màn xe (DoorAlert hiện thẻ Nghe / Từ chối / Gác máy). Gửi ngay, kể cả lúc đang gọi. */
+    fun sendCall(c: LinkMessage.Call) {
+        lastCall = c
+        sender.execute { if (running) clients.forEach { trySend(it, c) } }
+    }
 
     private fun beat() {
         val now = SystemClock.elapsedRealtime()
@@ -180,8 +189,14 @@ object CarLink {
             EventLog.add("Đã nối với xe ($via)")
             changed()
             flush()
+            lastCall?.takeIf { it.state != LinkMessage.CALL_NONE }?.let { m -> sender.execute { trySend(c, m) } }
             try {
-                while (my == epoch) { link.receive(); c.lastRx = SystemClock.elapsedRealtime() }
+                while (my == epoch) {
+                    val m = link.receive()
+                    c.lastRx = SystemClock.elapsedRealtime()
+                    // Màn xe bấm Nghe / Từ chối / Gác máy: bấm hộ nút trên thông báo Zalo.
+                    if (m is LinkMessage.CallAction) CallBridge.main.post { CallBridge.carAction(m.action) }
+                }
             } catch (_: Exception) {
             }
             drop(c)

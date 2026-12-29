@@ -18,6 +18,12 @@ Người dùng viết tiếng Việt: trả lời và viết chú thích bằng 
 - core/link/ (SecureLink, LinkMessage, LinkSpec) PHẢI giống hệt repo fyt-door-alert (chỉ khác package); test "vectơ chuẩn" canh việc này.
 - Không ghi tên người gửi và nội dung tin vào nhật ký. Đang nghe gọi thì giữ tin, xong mới gửi; tin quá 2 phút thì bỏ.
 
+## Cuộc gọi trên màn xe (0.3.0, người dùng yêu cầu 2026-12-29)
+- CallBridge.reportToCar gửi LinkMessage.Call (ringing / dialing / active / none + tên) qua CarLink mỗi khi đổi; xe vừa nối thì gửi lại.
+- DoorAlert hiện thẻ Nghe / Từ chối / Gác máy, bấm thì gửi LinkMessage.CallAction → CallBridge.carAction bấm hộ nút thông báo Zalo.
+- Nhờ vậy chế độ "chỉ mở kênh thoại" (không tạo cuộc gọi giả, Zalo không tự cúp) vẫn điều khiển được từ màn xe.
+- Gửi trên SecureLink luôn synchronized(link) (hai luồng: Ping/tin và cuộc gọi).
+
 ## Cấu trúc
 - core/  CallClassifier (thông báo -> trạng thái, nút), BridgePlanner (trạng thái -> việc cần làm), có test
 - app/   CarLink, LinkService (dịch vụ nền), MessageForwarder; App, Prefs, EventLog, CallBridge, BridgeConnectionService (+BridgeConnection), ZaloListener, MainActivity (View thường, không Compose)

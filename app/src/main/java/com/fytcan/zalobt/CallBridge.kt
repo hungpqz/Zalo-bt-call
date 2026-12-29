@@ -17,6 +17,7 @@ import android.telecom.TelecomManager
 import com.fytcan.zalobt.core.BridgeAction
 import com.fytcan.zalobt.core.BridgePlanner
 import com.fytcan.zalobt.core.CallState
+import com.fytcan.zalobt.core.link.LinkMessage
 import com.fytcan.zalobt.core.NotifInfo
 
 /** Một thông báo cuộc gọi Zalo đang có, kèm các nút bấm được. */
@@ -115,6 +116,7 @@ object CallBridge {
         if (newState == CallState.NONE) suppressUntilIdle = false
         if (testing) { notifyUi(); return }
         if (prefs.scoOnly && prefs.enabled) {
+            reportToCar(newState, b?.let { com.fytcan.zalobt.core.CallClassifier.callerName(it.info) } ?: "Zalo")
             if (bridged != CallState.NONE) apply(listOf(BridgeAction.End))
             scoOnlyUpdate(newState)
             notifyUi(); return
@@ -131,6 +133,7 @@ object CallBridge {
             notifyUi(); return
         }
         val name = b?.let { com.fytcan.zalobt.core.CallClassifier.callerName(it.info) } ?: "Zalo"
+        reportToCar(newState, name)
         apply(BridgePlanner.plan(bridged, newState, name, prefs.bridgeRinging))
         notifyUi()
     }
@@ -257,6 +260,34 @@ object CallBridge {
         pending = CallState.NONE
         testing = false
         notifyUi()
+    }
+
+    private var carReported: Pair<CallState, String>? = null
+
+    /** Báo cho DoorAlert trên màn xe (qua CarLink) mỗi khi trạng thái / tên người gọi đổi. */
+    private fun reportToCar(state: CallState, name: String) {
+        if (testing) return
+        val key = state to name
+        if (key == carReported) return
+        carReported = key
+        val s = when (state) {
+            CallState.RINGING -> LinkMessage.CALL_RINGING
+            CallState.DIALING -> LinkMessage.CALL_DIALING
+            CallState.ACTIVE -> LinkMessage.CALL_ACTIVE
+            CallState.NONE -> LinkMessage.CALL_NONE
+        }
+        CarLink.sendCall(LinkMessage.Call(s, if (state == CallState.NONE) "" else name, System.currentTimeMillis()))
+    }
+
+    /** Màn xe (DoorAlert) bấm nút: bấm hộ nút tương ứng trên thông báo Zalo. Cuộc gọi giả (nếu có) tự theo Zalo. */
+    fun carAction(action: String) {
+        EventLog.add("Màn xe bấm: $action")
+        val call = best() ?: run { EventLog.add("Không còn cuộc gọi Zalo"); return }
+        when (action) {
+            LinkMessage.ACT_ANSWER -> send(call.answer, "nghe")
+            LinkMessage.ACT_REJECT -> send(call.decline ?: call.hangup, "từ chối")
+            LinkMessage.ACT_HANGUP -> send(call.hangup ?: call.decline, "gác máy")
+        }
     }
 
     /** Người dùng bấm nghe trên xe. */
