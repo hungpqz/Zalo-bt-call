@@ -265,8 +265,20 @@ object CallBridge {
     private var carReported: Pair<CallState, String>? = null
 
     /** Báo cho DoorAlert trên màn xe (qua CarLink) mỗi khi trạng thái / tên người gọi đổi. */
+    private val reportNone = Runnable { sendToCar(CallState.NONE, "") }
+
+    /**
+     * Zalo gỡ thông báo đổ chuông rồi đăng thông báo mới lúc nghe máy (RINGING → NONE → RINGING → ACTIVE trong ~0,3 s):
+     * "hết gọi" chỉ báo cho xe sau 1,5 s nếu không có cuộc gọi lại, để thẻ trên màn không nháy tắt/bật.
+     */
     private fun reportToCar(state: CallState, name: String) {
         if (testing) return
+        main.removeCallbacks(reportNone)
+        if (state == CallState.NONE) { if (carReported?.first != CallState.NONE) main.postDelayed(reportNone, 1500); return }
+        sendToCar(state, name)
+    }
+
+    private fun sendToCar(state: CallState, name: String) {
         val key = state to name
         if (key == carReported) return
         carReported = key
