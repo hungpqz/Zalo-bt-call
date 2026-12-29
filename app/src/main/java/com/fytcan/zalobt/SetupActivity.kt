@@ -35,7 +35,7 @@ class SetupActivity : Activity() {
             Step("Chạy nền", "Để HyperOS không tắt app khi khóa màn hình. Cho phép \"Không tối ưu pin\", rồi bật \"Tự khởi động\".",
                 { Ui.batteryOk(this) }),
             Step("Hiện trên ứng dụng khác", "Để bấm Nghe trên màn xe được cả khi điện thoại đang khóa.", { Ui.overlayOk(this) }),
-            Step("Ghép nối với xe", "Trên màn xe: DoorAlert → Cài đặt → Đọc tin nhắn → nhập mã dưới đây → Tìm điện thoại.",
+            Step("Ghép nối với xe", "Trên màn xe: DoorAlert → Cài đặt → Đọc tin nhắn → Kết nối điện thoại → Thêm điện thoại (tên + mã dưới đây) → Chọn Bluetooth. Xe nhớ được nhiều máy, mỗi máy một mã.",
                 { CarLink.connected }),
             Step("Xong", "Chọn tính năng muốn dùng. Đổi lại được bất cứ lúc nào ở màn hình chính.", null),
         )
