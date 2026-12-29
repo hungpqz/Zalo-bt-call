@@ -40,7 +40,7 @@ class Prefs(ctx: Context) {
 
     /** Trong cách "chỉ mở kênh thoại": bật nhận giọng nói Bluetooth để xe chịu phát tiếng. */
     var voiceRecognition: Boolean
-        get() = sp.getBoolean("voiceRecognition", true)
+        get() = sp.getBoolean("voiceRecognition", false)   // 2026-12-29: không cần, xe tự ra tiếng khi DoorAlert chuyển nguồn
         set(v) = sp.edit().putBoolean("voiceRecognition", v).apply()
 
     /** Số gửi sang xe thay cho tên (chỉ chữ số). */
@@ -52,6 +52,14 @@ class Prefs(ctx: Context) {
     var msgEnabled: Boolean
         get() = sp.getBoolean("msgEnabled", false)
         set(v) = sp.edit().putBoolean("msgEnabled", v).apply()
+
+    /** Có cần kết nối với màn xe không (đọc tin hoặc cuộc gọi Zalo trên màn). */
+    val linkWanted: Boolean get() = msgEnabled || enabled
+
+    /** Đã chạy xong trình thiết lập từng bước. */
+    var setupDone: Boolean
+        get() = sp.getBoolean("setupDone", false)
+        set(v) = sp.edit().putBoolean("setupDone", v).apply()
 
     /** App được đọc tin (tên gói). */
     var msgApps: Set<String>

@@ -27,7 +27,7 @@ Người dùng viết tiếng Việt: trả lời và viết chú thích bằng 
 
 ## Cấu trúc
 - core/  CallClassifier (thông báo -> trạng thái, nút), BridgePlanner (trạng thái -> việc cần làm), có test
-- app/   CarLink, LinkService (dịch vụ nền), MessageForwarder; App, Prefs, EventLog, CallBridge, BridgeConnectionService (+BridgeConnection), ZaloListener, MainActivity (View thường, không Compose)
+- app/   CarLink, LinkService (dịch vụ nền), MessageForwarder; App, Prefs, EventLog, CallBridge, BridgeConnectionService (+BridgeConnection), ZaloListener, MainActivity (màn chính gọn: trạng thái, 2 công tắc), SetupActivity (trình thiết lập 7 bước: quyền → chạy nền → ghép nối → tính năng), AdvancedActivity (tùy chọn cuộc gọi, thử, mã, nhật ký), Ui (màu + khối giao diện); View thường, không Compose. Prefs.linkWanted = đọc tin HOẶC cuộc gọi → CarLink chạy
 
 ## Build
 - Cloud không tới được Google Maven: APK build trên GitHub Actions mỗi lần push main,

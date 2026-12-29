@@ -41,7 +41,7 @@ class LinkService : Service() {
 
         /** Chạy hoặc dừng theo cài đặt. Không có dịch vụ này thì tin vẫn gửi được khi quyền đọc thông báo còn nối. */
         fun sync(ctx: Context) {
-            val want = Prefs(ctx).msgEnabled &&
+            val want = Prefs(ctx).linkWanted &&
                 ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
             val i = Intent(ctx, LinkService::class.java)
             if (want && !running) {

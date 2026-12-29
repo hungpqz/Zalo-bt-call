@@ -14,7 +14,7 @@ android {
         // CI truyền -PciBuild=<số lần chạy> để versionCode luôn tăng (cài đè được).
         val ciBuild = (project.findProperty("ciBuild") as String?)?.toIntOrNull()
         versionCode = if (ciBuild != null) 1000 + ciBuild else 1
-        versionName = "0.3.2" + (ciBuild?.let { "-b$it" } ?: "")
+        versionName = "0.4.0" + (ciBuild?.let { "-b$it" } ?: "")
     }
 
     // Khóa debug cố định trong repo: bản build nào cũng cùng chữ ký, cài đè được.

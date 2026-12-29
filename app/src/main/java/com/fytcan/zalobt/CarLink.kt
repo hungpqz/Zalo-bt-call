@@ -72,7 +72,7 @@ object CarLink {
     @Synchronized
     fun apply() {
         val prefs = Prefs(app)
-        if (prefs.msgEnabled && !running) start(prefs) else if (!prefs.msgEnabled && running) stop()
+        if (prefs.linkWanted && !running) start(prefs) else if (!prefs.linkWanted && running) stop()
         LinkService.sync(app)
     }
 
