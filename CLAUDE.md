@@ -22,6 +22,7 @@ Người dùng viết tiếng Việt: trả lời và viết chú thích bằng 
 - CallBridge.reportToCar gửi LinkMessage.Call (ringing / dialing / active / none + tên) qua CarLink mỗi khi đổi; xe vừa nối thì gửi lại.
 - DoorAlert hiện thẻ Nghe / Từ chối / Gác máy, bấm thì gửi LinkMessage.CallAction → CallBridge.carAction bấm hộ nút thông báo Zalo.
 - Nhờ vậy chế độ "chỉ mở kênh thoại" (không tạo cuộc gọi giả, Zalo không tự cúp) vẫn điều khiển được từ màn xe.
+- Nút Nghe từ xe: "Trả lời" của Zalo mở activity, Android 14+ chặn mở từ nền → OverlayKick (quyền SYSTEM_ALERT_WINDOW + ô nổi 1×1 lúc bấm hộ).
 - Gửi trên SecureLink luôn synchronized(link) (hai luồng: Ping/tin và cuộc gọi).
 
 ## Cấu trúc

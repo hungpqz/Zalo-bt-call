@@ -3,6 +3,8 @@
 
     <!-- Tạo "cuộc gọi tự quản lý" để Android báo sang xe qua Bluetooth (như Messenger). -->
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <!-- Bấm hộ nút "Trả lời" của Zalo từ màn xe: Android 14+ chỉ cho khi app có cửa sổ nổi (OverlayKick). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Lấy thiết bị Bluetooth để chuyển tiếng sang xe. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />

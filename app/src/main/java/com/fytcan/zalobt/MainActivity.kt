@@ -61,6 +61,9 @@ class MainActivity : Activity() {
             }
         })
         col.addView(button("4. Xiaomi: bật Tự khởi động") { openXiaomiAutostart() })
+        col.addView(button("5. Cho hiện trên ứng dụng khác (để bấm Nghe từ màn xe)") {
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:$packageName"))) }
+        })
 
         addMessageSection(col)
 

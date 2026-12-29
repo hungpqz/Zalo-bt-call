@@ -284,7 +284,7 @@ object CallBridge {
         EventLog.add("Màn xe bấm: $action")
         val call = best() ?: run { EventLog.add("Không còn cuộc gọi Zalo"); return }
         when (action) {
-            LinkMessage.ACT_ANSWER -> send(call.answer, "nghe")
+            LinkMessage.ACT_ANSWER -> OverlayKick.run(ctx) { send(call.answer, "nghe") }
             LinkMessage.ACT_REJECT -> send(call.decline ?: call.hangup, "từ chối")
             LinkMessage.ACT_HANGUP -> send(call.hangup ?: call.decline, "gác máy")
         }
